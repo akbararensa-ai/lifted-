@@ -41,9 +41,40 @@ jobs:
           npm install --legacy-peer-deps
           npm install @capacitor/core@7 @capacitor/android@7 @capacitor/cli@7 --legacy-peer-deps
 
-      - name: Build Offline Web
+      - name: Prepare Offline App
         working-directory: app
         run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path('src/main.tsx')
+          s = p.read_text(encoding='utf-8')
+
+          s = re.sub(
+              r"import\s*\{\s*registerSW\s*\}\s*from\s*['\"]virtual:pwa-register['\"]\s*;?",
+              '',
+              s
+          )
+
+          s = re.sub(
+              r"registerSW\s*\(\s*\{\s*immediate\s*:\s*true\s*\}\s*\)\s*;?",
+              '',
+              s
+          )
+
+          p.write_text(s, encoding='utf-8')
+
+          p = Path('index.html')
+          s = p.read_text(encoding='utf-8')
+          s = re.sub(
+              r'<link[^>]*https://fonts\.(?:googleapis|gstatic)\.com[^>]*>',
+              '',
+              s
+          )
+          p.write_text(s, encoding='utf-8')
+          PY
+
           cat > vite.offline.config.mjs <<'EOF'
           import { defineConfig } from 'vite';
           import react from '@vitejs/plugin-react';
@@ -52,11 +83,12 @@ jobs:
           import path from 'node:path';
 
           export default defineConfig({
+            base: '/',
             plugins: [
               react(),
               tailwindcss(),
               {
-                name: 'copy-assets',
+                name: 'copy-local-assets',
                 closeBundle() {
                   if (fs.existsSync('src/assets')) {
                     fs.cpSync(
@@ -72,34 +104,20 @@ jobs:
               alias: {
                 '@': path.resolve('.')
               }
-            },
-            base: '/'
+            }
           });
           EOF
 
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-
-          p = Path('index.html')
-          s = p.read_text()
-
-          s = re.sub(
-              r'<link[^>]*https://fonts\.(?:googleapis|gstatic)\.com[^>]*>',
-              '',
-              s
-          )
-
-          p.write_text(s)
-          PY
-
+      - name: Build Offline Web
+        working-directory: app
+        run: |
           npx vite build --config vite.offline.config.mjs
+          test -f dist/index.html
 
       - name: Create Android Project
         working-directory: app
         run: |
           echo '{"appId":"com.mylifeos.app","appName":"myLiFEOS","webDir":"dist"}' > capacitor.config.json
-
           npx cap add android
           npx cap sync android
 
